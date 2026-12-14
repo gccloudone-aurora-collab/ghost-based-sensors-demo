@@ -1,0 +1,93 @@
+---
+# 004-checkout-anomaly.yaml
+name: "004 - Checkout Anomaly"
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  checkout:
+    name: Checkout Repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    permissions:
+      contents: read
+      actions: read
+
+    outputs:
+      capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}
+      capture-status: ${{ steps.stop-sensor.outcome }}
+
+    steps:
+      - name: Start GBS Capture
+        id: sensor
+        uses: gccloudone-aurora-collab/ghost-based-sensors/start@1f89cb63de748bd39388edf16adb759df2f7f036 # v1.2.1
+        with:
+          mode: analyze
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # BEGIN - Unexpected Pipeline Behaviour
+
+      - name: Unexpected process execution
+        run: |
+          python3 -c 'print("Unexpected process execution")'
+
+      - name: Unexpected repository modification
+        run: |
+          printf '\nUnexpected repository modification\n' >> README.md
+
+      - name: Unexpected network connection
+        run: |
+          curl --fail --silent --show-error \
+            --max-time 15 \
+            --output /dev/null \
+            https://example.com
+
+      # END - Unexpected Pipeline Behaviour
+
+      - name: Stop GBS Capture
+        id: stop-sensor
+        if: ${{ always() && steps.sensor.outcome == 'success' }}
+        uses: gccloudone-aurora-collab/ghost-based-sensors/stop@1f89cb63de748bd39388edf16adb759df2f7f036 # v1.2.1
+        with:
+          mode: analyze
+
+  analyze:
+    name: Analyze GBS Capture
+    needs: checkout
+    if: ${{ !cancelled() && needs.checkout.outputs.capture-status == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    permissions:
+      contents: read
+      actions: read
+
+    steps:
+      - name: Checkout GBS detection rules
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/gbs/detection
+          sparse-checkout-cone-mode: false
+
+      - name: Analyze GBS Capture
+        uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@1f89cb63de748bd39388edf16adb759df2f7f036 # v1.2.1
+        with:
+          capture-image-ref: ${{ needs.checkout.outputs.capture-image-ref }}
+          cicd-rules: 'true'
+          custom-rule-file: '.github/gbs/detection/checkout.yaml'
+          extract-connections: 'true'
+          extract-written-files: 'true'
+          extract-processes: 'true'
+          extract-dns: 'true'
+          extract-containers: 'true'
+          extract-hashes: 'true'

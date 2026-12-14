@@ -17,6 +17,10 @@ jobs:
       contents: read
       actions: read
 
+    outputs:
+      capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}
+      capture-status: ${{ steps.stop-sensor.outcome }}
+
     steps:
       - name: Start GBS Capture
         id: sensor
@@ -36,11 +40,21 @@ jobs:
         with:
           mode: analyze
 
+  analyze:
+    name: Analyze GBS Capture
+    needs: checkout
+    if: ${{ !cancelled() && needs.checkout.outputs.capture-status == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    permissions:
+      actions: read
+
+    steps:
       - name: Analyze GBS Capture
-        if: ${{ always() && steps.stop-sensor.outcome == 'success' }}
         uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@1f89cb63de748bd39388edf16adb759df2f7f036 # v1.2.1
         with:
-          capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}
+          capture-image-ref: ${{ needs.checkout.outputs.capture-image-ref }}
           extract-connections: 'true'
           extract-written-files: 'true'
           extract-processes: 'true'
