@@ -83,3 +83,8 @@ Notifications are simulated and require no external services or credentials.
   
 
 For implementation details, configuration options, and integration guidance, visit the [Ghost-Based Sensors project](https://github.com/gccloudone-aurora-collab/ghost-based-sensors).
+
+## AI Assistance
+
+This repository was developed with AI assistance, using an LLM to help design, implement, troubleshoot, and document the demonstration workflows.
+All examples have been reviewed and validated through real GitHub Actions workflow executions.
