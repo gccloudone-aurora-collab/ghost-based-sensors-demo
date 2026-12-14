@@ -1,0 +1,110 @@
+---
+# 011-parallel-protection.yaml
+name: "011 - Parallel Protection"
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  checkout:
+    name: Protected Workload (${{ matrix.workload }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    permissions:
+      contents: read
+
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        workload:
+          - normal
+          - write-anomaly
+          - read-anomaly
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Enable GBS Protection
+        uses: gccloudone-aurora-collab/ghost-based-sensors/protect@0d01fb9b739969f7305a7d0bd6c26743759901e2 # v1.4.0
+        with:
+          policy-file: '.github/gbs/protection/checkout.yaml'
+          fail-on-enforcement: 'true'
+
+      - name: Verify repository
+        run: git status --short
+
+      # BEGIN - Unexpected Pipeline Behaviour
+
+      - name: Unexpected workflow modification
+        if: ${{ matrix.workload == 'write-anomaly' }}
+        run: |
+          printf '\n# Unexpected workflow modification\n' \
+            >> .github/workflows/001-checkout-basic.yaml
+
+      - name: Unexpected environment reconnaissance
+        if: ${{ matrix.workload == 'read-anomaly' }}
+        env:
+          GBS_DEMO_RECON: demo-only
+        run: |
+          grep --null-data --quiet --fixed-strings \
+            'GBS_DEMO_RECON=demo-only' /proc/self/environ
+
+      # END - Unexpected Pipeline Behaviour
+
+      - name: Verify repository again
+        run: git status --short
+
+  notify:
+    name: Notify DevOps Team
+    needs: checkout
+    if: ${{ failure() && needs.checkout.result == 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    permissions: {}
+
+    steps:
+      - name: Mock DevOps notification
+        shell: bash
+        env:
+          REPOSITORY: ${{ github.repository }}
+          WORKFLOW: ${{ github.workflow }}
+          JOB_RESULT: ${{ needs.checkout.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+
+          MESSAGE=$(cat <<EOF
+          Ghost-Based Sensors - Security Alert
+
+          One or more protected matrix workloads have failed.
+          Review the GBS enforcement results.
+
+          Repository: $REPOSITORY
+          Workflow: $WORKFLOW
+          Workload result: $JOB_RESULT
+          Protection policy: checkout-protection
+          Workflow logs: $RUN_URL
+          EOF
+          )
+
+          # Mock Slack webhook payload.
+          jq -n --arg text "$MESSAGE" '{text: $text}'
+
+          # Simulate notification delivery.
+          echo "Mock notification sent to DevOps team."
+
+          {
+            echo "## GBS Security Notification"
+            echo ""
+            echo "**Status:** Simulated delivery"
+            echo ""
+            echo "$MESSAGE"
+          } >> "$GITHUB_STEP_SUMMARY"

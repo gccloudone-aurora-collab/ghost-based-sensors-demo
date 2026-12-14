@@ -1,0 +1,195 @@
+---
+# 012-parallel-security.yaml
+name: "012 - Parallel Security"
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  checkout:
+    name: Protected Workload (${{ matrix.workload }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    permissions:
+      contents: read
+      actions: read
+
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        workload:
+          - normal
+          - write-anomaly
+          - read-anomaly
+
+    steps:
+      - name: Start GBS Capture
+        id: sensor
+        uses: gccloudone-aurora-collab/ghost-based-sensors/start@0d01fb9b739969f7305a7d0bd6c26743759901e2 # v1.4.0
+        with:
+          mode: analyze
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Enable GBS Protection
+        uses: gccloudone-aurora-collab/ghost-based-sensors/protect@0d01fb9b739969f7305a7d0bd6c26743759901e2 # v1.4.0
+        with:
+          policy-file: '.github/gbs/protection/checkout.yaml'
+          fail-on-enforcement: 'true'
+
+      - name: Verify repository
+        run: git status --short
+
+      # BEGIN - Unexpected Pipeline Behaviour
+
+      - name: Unexpected process execution
+        if: ${{ matrix.workload == 'write-anomaly' }}
+        run: |
+          python3 -c 'print("Unexpected process execution")'
+
+      - name: Unexpected network connection
+        if: ${{ matrix.workload == 'read-anomaly' }}
+        run: |
+          curl --fail --silent --show-error \
+            --max-time 15 \
+            --output /dev/null \
+            https://example.com
+
+      - name: Unexpected workflow modification
+        if: ${{ matrix.workload == 'write-anomaly' }}
+        run: |
+          printf '\n# Unexpected workflow modification\n' \
+            >> .github/workflows/001-checkout-basic.yaml
+
+      - name: Unexpected environment reconnaissance
+        if: ${{ matrix.workload == 'read-anomaly' }}
+        env:
+          GBS_DEMO_RECON: demo-only
+        run: |
+          grep --null-data --quiet --fixed-strings \
+            'GBS_DEMO_RECON=demo-only' /proc/self/environ
+
+      # END - Unexpected Pipeline Behaviour
+
+      - name: Verify repository again
+        run: git status --short
+
+      - name: Stop GBS Capture
+        id: stop-sensor
+        if: ${{ always() && steps.sensor.outcome == 'success' }}
+        uses: gccloudone-aurora-collab/ghost-based-sensors/stop@0d01fb9b739969f7305a7d0bd6c26743759901e2 # v1.4.0
+        with:
+          mode: analyze
+          artifact-prefix: 'checkout-${{ matrix.workload }}-'
+
+  analyze:
+    name: Analyze GBS Captures
+    needs: checkout
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    permissions:
+      contents: read
+      actions: read
+
+    outputs:
+      capture-count: ${{ steps.analysis.outputs.capture-count }}
+      detection-count: ${{ steps.analysis.outputs.detection-count }}
+
+    steps:
+      - name: Checkout GBS detection rules
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/gbs/detection
+          sparse-checkout-cone-mode: false
+
+      - name: Analyze GBS Captures
+        id: analysis
+        uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@0d01fb9b739969f7305a7d0bd6c26743759901e2 # v1.4.0
+        with:
+          artifact-prefixes: |
+            checkout-normal-
+            checkout-write-anomaly-
+            checkout-read-anomaly-
+          cicd-rules: 'true'
+          custom-rule-file: '.github/gbs/detection/checkout.yaml'
+          extract-connections: 'true'
+          extract-written-files: 'true'
+          extract-processes: 'true'
+          extract-dns: 'true'
+          extract-containers: 'true'
+          extract-hashes: 'true'
+
+  notify:
+    name: Notify DevOps Team
+    needs:
+      - checkout
+      - analyze
+    if: >-
+      ${{
+        !cancelled() &&
+        (
+          needs.checkout.result == 'failure' ||
+          needs.analyze.result == 'failure' ||
+          fromJSON(needs.analyze.outputs.detection-count || '0') > 0
+        )
+      }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    permissions: {}
+
+    steps:
+      - name: Mock DevOps notification
+        shell: bash
+        env:
+          REPOSITORY: ${{ github.repository }}
+          WORKFLOW: ${{ github.workflow }}
+          WORKLOAD_RESULT: ${{ needs.checkout.result }}
+          ANALYSIS_RESULT: ${{ needs.analyze.result }}
+          CAPTURE_COUNT: ${{ needs.analyze.outputs.capture-count || 'Unavailable' }}
+          DETECTION_COUNT: ${{ needs.analyze.outputs.detection-count || 'Unavailable' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+
+          MESSAGE=$(cat <<EOF
+          Ghost-Based Sensors - Security Alert
+
+          Security events or workload failures have been identified
+          during parallel pipeline execution.
+
+          Repository: $REPOSITORY
+          Workflow: $WORKFLOW
+          Workload result: $WORKLOAD_RESULT
+          Analysis result: $ANALYSIS_RESULT
+          Captures analyzed: $CAPTURE_COUNT
+          Detection events: $DETECTION_COUNT
+          Protection policy: checkout-protection
+          Security report: $RUN_URL
+          EOF
+          )
+
+          # Mock Slack webhook payload.
+          jq -n --arg text "$MESSAGE" '{text: $text}'
+
+          # Simulate notification delivery.
+          echo "Mock notification sent to DevOps team."
+
+          {
+            echo "## GBS Security Notification"
+            echo ""
+            echo "**Status:** Simulated delivery"
+            echo ""
+            echo "$MESSAGE"
+          } >> "$GITHUB_STEP_SUMMARY"
