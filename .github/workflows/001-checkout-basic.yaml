@@ -1,0 +1,23 @@
+---
+# 001-checkout-basic.yaml
+name: "001 - Checkout Basic"
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  checkout:
+    name: Checkout Repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
