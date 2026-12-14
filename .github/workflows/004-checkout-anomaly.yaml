@@ -24,7 +24,7 @@ jobs:
     steps:
       - name: Start GBS Capture
         id: sensor
-        uses: gccloudone-aurora-collab/ghost-based-sensors/start@1f89cb63de748bd39388edf16adb759df2f7f036 # v1.2.1
+        uses: gccloudone-aurora-collab/ghost-based-sensors/start@b7d40790a4fab5a1ff69750556a124ad389c6011 # v1.3.0
         with:
           mode: analyze
 
@@ -55,7 +55,7 @@ jobs:
       - name: Stop GBS Capture
         id: stop-sensor
         if: ${{ always() && steps.sensor.outcome == 'success' }}
-        uses: gccloudone-aurora-collab/ghost-based-sensors/stop@1f89cb63de748bd39388edf16adb759df2f7f036 # v1.2.1
+        uses: gccloudone-aurora-collab/ghost-based-sensors/stop@b7d40790a4fab5a1ff69750556a124ad389c6011 # v1.3.0
         with:
           mode: analyze
 
@@ -70,6 +70,9 @@ jobs:
       contents: read
       actions: read
 
+    outputs:
+      detection-count: ${{ steps.analysis.outputs.detection-count }}
+
     steps:
       - name: Checkout GBS detection rules
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -80,7 +83,8 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Analyze GBS Capture
-        uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@1f89cb63de748bd39388edf16adb759df2f7f036 # v1.2.1
+        id: analysis
+        uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@b7d40790a4fab5a1ff69750556a124ad389c6011 # v1.3.0
         with:
           capture-image-ref: ${{ needs.checkout.outputs.capture-image-ref }}
           cicd-rules: 'true'
@@ -91,3 +95,34 @@ jobs:
           extract-dns: 'true'
           extract-containers: 'true'
           extract-hashes: 'true'
+
+      - name: Evaluate anomaly detection
+        shell: bash
+        env:
+          DETECTION_COUNT: ${{ steps.analysis.outputs.detection-count }}
+        run: |
+          set -euo pipefail
+
+          if [[ ! "$DETECTION_COUNT" =~ ^[0-9]+$ ]]; then
+            echo "::error::Missing or invalid GBS detection count"
+            exit 1
+          fi
+
+          {
+            echo "## Anomaly Evaluation"
+            echo ""
+            echo "**Detection events:** $DETECTION_COUNT"
+
+            if (( DETECTION_COUNT > 0 )); then
+              echo "**Anomaly detection:** Passed"
+            else
+              echo "**Anomaly detection:** Failed"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if (( DETECTION_COUNT == 0 )); then
+            echo "::error::GBS failed to detect unexpected behaviour"
+            exit 1
+          fi
+
+          echo "::notice::GBS successfully detected $DETECTION_COUNT events"
