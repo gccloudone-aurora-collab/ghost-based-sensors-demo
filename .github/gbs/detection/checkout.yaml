@@ -1,8 +1,14 @@
 ---
-# 003-checkout-detection.yaml
+# Checkout behavioural detection rules.
 #
 # Baseline:
 # https://github.com/gccloudone-aurora-collab/ghost-based-sensors-demo/actions/runs/49329341744
+#
+# Baseline validation:
+# https://github.com/gccloudone-aurora-collab/ghost-based-sensors-demo/actions/runs/49346971291
+#
+# Anomaly validation:
+# https://github.com/gccloudone-aurora-collab/ghost-based-sensors-demo/actions/runs/49346051328
 
 - required_engine_version: 0.43.0
 
@@ -29,7 +35,7 @@
     - /usr/bin/git
     - /usr/lib/git-core/git
 
-# Scope detection to host processes belonging to the workflow.
+# Scope detection to the runner account, excluding the worker itself.
 - macro: checkout_job
   condition: >
     user.name = runner
@@ -66,17 +72,27 @@
     and proc.aexepath[1] endswith "/bin/node"
     and proc.acmdline[1] contains "/_actions/actions/checkout/"
 
+# Evaluate connections with meaningful remote socket metadata.
 - macro: checkout_outbound_connection
   condition: >
     evt.type = connect
     and (evt.rawres >= 0 or evt.res = EINPROGRESS)
     and fd.type in (ipv4, ipv6)
     and fd.rport exists
+    and fd.rport > 0
+    and fd.rip exists
+    and not fd.rip in ("0.0.0.0", "::")
 
+# Git is expected to use HTTPS and the local DNS resolver.
 - macro: checkout_expected_connection
   condition: >
     proc.exepath = /usr/lib/git-core/git-remote-http
-    and fd.rport = 443
+    and
+    (
+      fd.rport = 443
+      or
+      (fd.rip = "127.0.0.53" and fd.rport = 53)
+    )
 
 # Detect executables outside the recorded baseline.
 - rule: Checkout Unexpected Process
@@ -115,11 +131,11 @@
   source: syscall
   tags: [github_actions, checkout, baseline, filesystem]
 
-# Detect network activity outside expected Git HTTPS connections.
+# Detect network activity outside expected Git HTTPS and DNS connections.
 - rule: Checkout Unexpected Network Connection
   desc: >
     A workflow process initiated a network connection
-    outside the expected Git HTTPS behaviour.
+    outside the expected Git HTTPS and DNS behaviour.
   condition: >
     checkout_job
     and checkout_outbound_connection
