@@ -1,0 +1,44 @@
+---
+# 007-checkout-protection-anomaly.yaml
+name: "007 - Checkout Protection Anomaly"
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  checkout:
+    name: Protected Repository Workload
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Enable GBS Protection
+        uses: gccloudone-aurora-collab/ghost-based-sensors/protect@b7d40790a4fab5a1ff69750556a124ad389c6011 # v1.3.0
+        with:
+          policy-file: '.github/gbs/protection/checkout.yaml'
+          fail-on-enforcement: 'true'
+
+      - name: Verify repository
+        run: git status --short
+
+      # BEGIN - Unexpected Pipeline Behaviour
+
+      - name: Unexpected workflow modification
+        run: |
+          printf '\n# Unexpected workflow modification\n' \
+            >> .github/workflows/001-checkout-basic.yaml
+
+      # END - Unexpected Pipeline Behaviour
+
+      - name: Verify repository again
+        run: git status --short
