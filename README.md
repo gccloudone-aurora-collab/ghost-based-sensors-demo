@@ -1,4 +1,4 @@
-# Ghost-Based Sensors — Demonstration Repository
+# 👻 Ghost-Based Sensors — Demo Repository
 
   
 
