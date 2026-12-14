@@ -1,51 +1,135 @@
 ---
 # 003-checkout-detection.yaml
-name: "003 - Checkout Detection"
+#
+# Baseline:
+# https://github.com/gccloudone-aurora-collab/ghost-based-sensors-demo/actions/runs/49329341744
 
-on:
-  workflow_dispatch:
+- required_engine_version: 0.43.0
 
-permissions: {}
+# Expected executables observed during checkout and capture.
+- list: checkout_expected_executables
+  items:
+    - /usr/bin/bash
+    - /usr/bin/dash
+    - /usr/bin/docker
+    - /usr/bin/envsubst
+    - /usr/bin/gettext
+    - /usr/bin/git
+    - /usr/bin/grep
+    - /usr/bin/jq
+    - /usr/bin/sed
+    - /usr/lib/git-core/git
+    - /usr/lib/git-core/git-remote-http
+    - /usr/lib/cargo/bin/coreutils/basename
+    - /usr/lib/cargo/bin/coreutils/uname
+    - /opt/runner-cache/externals/node24/bin/node
 
-jobs:
-  checkout:
-    name: Checkout Repository
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+- list: checkout_git_executables
+  items:
+    - /usr/bin/git
+    - /usr/lib/git-core/git
 
-    permissions:
-      contents: read
-      actions: read
+# Scope detection to host processes belonging to the workflow.
+- macro: checkout_job
+  condition: >
+    container.id = host
+    and proc.aname = Runner.Worker
+    and proc.name != Runner.Worker
 
-    steps:
-      - name: Start GBS Capture
-        id: sensor
-        uses: gccloudone-aurora-collab/ghost-based-sensors/start@1f89cb63de748bd39388edf16adb759df2f7f036 # v1.2.1
-        with:
-          mode: analyze
+- macro: checkout_process_execution
+  condition: >
+    evt.type in (execve, execveat)
+    and evt.rawres = 0
 
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+- macro: checkout_file_write
+  condition: >
+    evt.type in (open, openat, openat2, creat)
+    and evt.rawres >= 0
+    and evt.is_open_write = true
 
-      - name: Stop GBS Capture
-        id: stop-sensor
-        if: ${{ always() && steps.sensor.outcome == 'success' }}
-        uses: gccloudone-aurora-collab/ghost-based-sensors/stop@1f89cb63de748bd39388edf16adb759df2f7f036 # v1.2.1
-        with:
-          mode: analyze
+- macro: checkout_repository
+  condition: >
+    fd.name startswith
+    "/home/runner/work/ghost-based-sensors-demo/ghost-based-sensors-demo/"
 
-      - name: Analyze GBS Capture
-        if: ${{ always() && steps.stop-sensor.outcome == 'success' }}
-        uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@1f89cb63de748bd39388edf16adb759df2f7f036 # v1.2.1
-        with:
-          capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}
-          cicd-rules: 'true'
-          custom-rule-file: '.github/falco/rules/003-checkout-detection.yaml'
-          extract-connections: 'true'
-          extract-written-files: 'true'
-          extract-processes: 'true'
-          extract-dns: 'true'
-          extract-containers: 'true'
-          extract-hashes: 'true'
+# Git is expected to update its internal repository metadata.
+- macro: checkout_git_metadata_write
+  condition: >
+    fd.name startswith
+    "/home/runner/work/ghost-based-sensors-demo/ghost-based-sensors-demo/.git/"
+    and proc.exepath in (checkout_git_executables)
+
+# Allow Git to materialize tracked files through actions/checkout.
+- macro: checkout_expected_working_tree_write
+  condition: >
+    proc.exepath in (checkout_git_executables)
+    and proc.args startswith "checkout "
+    and proc.aexepath[1] endswith "/bin/node"
+    and proc.acmdline[1] contains "/_actions/actions/checkout/"
+
+- macro: checkout_outbound_connection
+  condition: >
+    evt.type = connect
+    and (evt.rawres >= 0 or evt.res = EINPROGRESS)
+    and fd.type in (ipv4, ipv6)
+    and fd.rport exists
+
+- macro: checkout_expected_connection
+  condition: >
+    proc.exepath = /usr/lib/git-core/git-remote-http
+    and fd.rport = 443
+
+# Detect executables outside the recorded baseline.
+- rule: Checkout Unexpected Process
+  desc: >
+    An executable outside the expected checkout baseline
+    was executed by the workflow.
+  condition: >
+    checkout_job
+    and checkout_process_execution
+    and not proc.exepath in (checkout_expected_executables)
+  output: >
+    Unexpected checkout process
+    (process=%proc.name executable=%proc.exepath
+    parent=%proc.pname user=%user.name)
+  priority: WARNING
+  source: syscall
+  tags: [github_actions, checkout, baseline, process]
+
+# Detect writes outside expected Git operations.
+- rule: Checkout Unexpected Repository Write
+  desc: >
+    A workflow process opened a repository file for writing
+    outside expected Git checkout operations.
+  condition: >
+    checkout_job
+    and checkout_file_write
+    and checkout_repository
+    and not checkout_git_metadata_write
+    and not checkout_expected_working_tree_write
+  output: >
+    Unexpected checkout repository write
+    (file=%fd.name process=%proc.name
+    executable=%proc.exepath parent=%proc.pname
+    user=%user.name)
+  priority: WARNING
+  source: syscall
+  tags: [github_actions, checkout, baseline, filesystem]
+
+# Detect network activity outside expected Git HTTPS connections.
+- rule: Checkout Unexpected Network Connection
+  desc: >
+    A workflow process initiated a network connection
+    outside the expected Git HTTPS behaviour.
+  condition: >
+    checkout_job
+    and checkout_outbound_connection
+    and not checkout_expected_connection
+  output: >
+    Unexpected checkout network connection
+    (destination=%fd.rip port=%fd.rport
+    process=%proc.name executable=%proc.exepath
+    parent=%proc.pname user=%user.name)
+  priority: WARNING
+  source: syscall
+  tags: [github_actions, checkout, baseline, network]
