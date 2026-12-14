@@ -1,6 +1,6 @@
 ---
 # 005-checkout-notification.yaml
-name: "005 - Checkout Notification"
+name: "005 - Checkout Anomaly Notification"
 
 on:
   workflow_dispatch:
