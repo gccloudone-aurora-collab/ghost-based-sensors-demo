@@ -64,13 +64,18 @@
     "/home/runner/work/ghost-based-sensors-demo/ghost-based-sensors-demo/.git/"
     and proc.exepath in (checkout_git_executables)
 
+# Match the Node.js parent that runs actions/checkout.
+- macro: checkout_action_parent
+  condition: >
+    proc.aexepath[1] endswith "/bin/node"
+    and proc.acmdline[1] contains "/_actions/actions/checkout/"
+
 # Allow Git to materialize tracked files through actions/checkout.
 - macro: checkout_expected_working_tree_write
   condition: >
     proc.exepath in (checkout_git_executables)
     and proc.args startswith "checkout "
-    and proc.aexepath[1] endswith "/bin/node"
-    and proc.acmdline[1] contains "/_actions/actions/checkout/"
+    and checkout_action_parent
 
 # Evaluate connections with meaningful remote socket metadata.
 - macro: checkout_outbound_connection
@@ -83,15 +88,25 @@
     and fd.rip exists
     and not fd.rip in ("0.0.0.0", "::")
 
-# Git is expected to use HTTPS and the local DNS resolver.
+# The runner's local DNS resolver.
+- macro: checkout_local_dns
+  condition: >
+    fd.rip = "127.0.0.53" and fd.rport = 53
+
+# The Git HTTP helper uses HTTPS and local DNS. During actions/checkout,
+# git fetch and git checkout also resolve the runner's hostname.
+# https://github.com/gccloudone-aurora-collab/ghost-based-sensors-demo/actions/runs/49380078233
 - macro: checkout_expected_connection
   condition: >
-    proc.exepath = /usr/lib/git-core/git-remote-http
-    and
     (
-      fd.rport = 443
-      or
-      (fd.rip = "127.0.0.53" and fd.rport = 53)
+      proc.exepath = /usr/lib/git-core/git-remote-http
+      and (fd.rport = 443 or checkout_local_dns)
+    )
+    or
+    (
+      proc.exepath = /usr/bin/git
+      and checkout_action_parent
+      and checkout_local_dns
     )
 
 # Detect executables outside the recorded baseline.
