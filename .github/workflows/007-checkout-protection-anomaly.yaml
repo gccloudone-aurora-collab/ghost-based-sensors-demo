@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
 
       - name: Enable GBS Protection
-        uses: gccloudone-aurora-collab/ghost-based-sensors/protect@b7d40790a4fab5a1ff69750556a124ad389c6011 # v1.3.0
+        uses: gccloudone-aurora-collab/ghost-based-sensors/protect@0d01fb9b739969f7305a7d0bd6c26743759901e2 # v1.4.0
         with:
           policy-file: '.github/gbs/protection/checkout.yaml'
           fail-on-enforcement: 'true'
