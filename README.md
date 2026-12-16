@@ -35,7 +35,9 @@ The demonstration workflows use reusable security configurations:
 
 Examples 002–009 start capture before checkout and run Stop and Analyze in the same job, even when a workload step fails. Examples 006–009 add Protect between Start and checkout. GBS removes the local SCAP after analysis. Only the detection count is passed to the notification job in 005.
 
-Both rule URLs use the commit selected for the run (`github.sha`). Examples 003–009 download the detection rules after Stop because Analyze requires a local file. Examples 006–009 pass the policy URL directly to Protect before checkout. The policy allows `/usr/bin/git` to write workflow files for the rest of the job. Shell writes like the one in 007 remain blocked.
+GBS v4 loads both files directly through `policy-file` using the run commit (`github.sha`). Analyze uses detection rules in 003–009. Protect uses the protection policy in 006–009. If you edit either file, run `sha256sum .github/gbs/*/checkout.yaml` and update the matching `policy-sha256` values in the workflows.
+
+The protection policy allows `/usr/bin/git` to write workflow files for the rest of the job. Shell writes like the one in 007 remain blocked.
 
 ## Getting Started
 
