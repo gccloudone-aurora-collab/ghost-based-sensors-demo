@@ -18,7 +18,7 @@ jobs:
 
     steps:
       - name: Start GBS Capture
-        id: sensor
+        id: start
         uses: gccloudone-aurora-collab/ghost-based-sensors/start@9753c49f36ddd27b8a383e701127bd1a08cd1383 # v3.2.1
 
       - name: Checkout repository
@@ -27,15 +27,17 @@ jobs:
           persist-credentials: false
 
       - name: Stop GBS Capture
-        id: stop-sensor
-        if: ${{ always() && steps.sensor.outcome == 'success' }}
+        id: stop
+        if: ${{ always() && steps.start.outcome == 'success' }}
         uses: gccloudone-aurora-collab/ghost-based-sensors/stop@9753c49f36ddd27b8a383e701127bd1a08cd1383 # v3.2.1
 
       - name: Analyze GBS Capture
-        if: ${{ !cancelled() && steps.stop-sensor.outcome == 'success' }}
+        id: analyze
+        if: ${{ !cancelled() && steps.stop.outcome == 'success' }}
         uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@9753c49f36ddd27b8a383e701127bd1a08cd1383 # v3.2.1
         with:
-          capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}
+          capture-image-ref: ${{ steps.start.outputs.capture-image-ref }}
+          cicd-rules: 'true'
           extract-connections: 'true'
           extract-written-files: 'true'
           extract-processes: 'true'

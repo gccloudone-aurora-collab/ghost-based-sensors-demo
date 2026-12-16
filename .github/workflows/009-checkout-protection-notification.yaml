@@ -9,7 +9,7 @@ permissions: {}
 
 jobs:
   checkout:
-    name: Protected Repository Workload
+    name: Checkout Repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -17,7 +17,12 @@ jobs:
       contents: read
 
     steps:
-      - name: Enable GBS Protection
+      - name: Start GBS Capture
+        id: start
+        uses: gccloudone-aurora-collab/ghost-based-sensors/start@9753c49f36ddd27b8a383e701127bd1a08cd1383 # v3.2.1
+
+      - name: Start GBS Protection
+        id: protect
         uses: gccloudone-aurora-collab/ghost-based-sensors/protect@9753c49f36ddd27b8a383e701127bd1a08cd1383 # v3.2.1
         with:
           policy-file: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/.github/gbs/protection/checkout.yaml
@@ -44,6 +49,39 @@ jobs:
 
       - name: Verify repository again
         run: git status --short
+
+      - name: Stop GBS Capture
+        id: stop
+        if: ${{ always() && steps.start.outcome == 'success' }}
+        uses: gccloudone-aurora-collab/ghost-based-sensors/stop@9753c49f36ddd27b8a383e701127bd1a08cd1383 # v3.2.1
+
+      - name: Download GBS detection rules
+        if: ${{ !cancelled() && steps.stop.outcome == 'success' }}
+        shell: bash
+        env:
+          RULE_URL: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/.github/gbs/detection/checkout.yaml
+        run: |
+          set -euo pipefail
+          rules=$(mktemp "$RUNNER_TEMP/checkout.XXXXXX")
+          curl --fail --silent --show-error --retry 3 --max-time 30 \
+            --output "$rules" "$RULE_URL"
+          test -s "$rules"
+          mv "$rules" "$RUNNER_TEMP/checkout.yaml"
+
+      - name: Analyze GBS Capture
+        id: analyze
+        if: ${{ !cancelled() && steps.stop.outcome == 'success' }}
+        uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@9753c49f36ddd27b8a383e701127bd1a08cd1383 # v3.2.1
+        with:
+          capture-image-ref: ${{ steps.start.outputs.capture-image-ref }}
+          cicd-rules: 'true'
+          custom-rule-file: ${{ runner.temp }}/checkout.yaml
+          extract-connections: 'true'
+          extract-written-files: 'true'
+          extract-processes: 'true'
+          extract-dns: 'true'
+          extract-containers: 'true'
+          extract-hashes: 'true'
 
   notify:
     name: Notify DevOps Team

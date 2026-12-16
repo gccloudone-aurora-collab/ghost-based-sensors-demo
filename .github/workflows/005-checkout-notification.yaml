@@ -17,22 +17,11 @@ jobs:
       contents: read
 
     outputs:
-      detection-count: ${{ steps.analysis.outputs.detection-count }}
+      detection-count: ${{ steps.analyze.outputs.detection-count }}
 
     steps:
-      # Analyze requires a local file. Keep the download outside the capture.
-      - name: Download GBS detection rules
-        shell: bash
-        env:
-          RULE_URL: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/.github/gbs/detection/checkout.yaml
-        run: |
-          set -euo pipefail
-          curl --fail --silent --show-error --retry 3 --max-time 30 \
-            --output "$RUNNER_TEMP/checkout.yaml" "$RULE_URL"
-          test -s "$RUNNER_TEMP/checkout.yaml"
-
       - name: Start GBS Capture
-        id: sensor
+        id: start
         uses: gccloudone-aurora-collab/ghost-based-sensors/start@9753c49f36ddd27b8a383e701127bd1a08cd1383 # v3.2.1
 
       - name: Checkout repository
@@ -60,16 +49,29 @@ jobs:
       # END - Unexpected Pipeline Behaviour
 
       - name: Stop GBS Capture
-        id: stop-sensor
-        if: ${{ always() && steps.sensor.outcome == 'success' }}
+        id: stop
+        if: ${{ always() && steps.start.outcome == 'success' }}
         uses: gccloudone-aurora-collab/ghost-based-sensors/stop@9753c49f36ddd27b8a383e701127bd1a08cd1383 # v3.2.1
 
+      - name: Download GBS detection rules
+        if: ${{ !cancelled() && steps.stop.outcome == 'success' }}
+        shell: bash
+        env:
+          RULE_URL: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/.github/gbs/detection/checkout.yaml
+        run: |
+          set -euo pipefail
+          rules=$(mktemp "$RUNNER_TEMP/checkout.XXXXXX")
+          curl --fail --silent --show-error --retry 3 --max-time 30 \
+            --output "$rules" "$RULE_URL"
+          test -s "$rules"
+          mv "$rules" "$RUNNER_TEMP/checkout.yaml"
+
       - name: Analyze GBS Capture
-        if: ${{ !cancelled() && steps.stop-sensor.outcome == 'success' }}
-        id: analysis
+        id: analyze
+        if: ${{ !cancelled() && steps.stop.outcome == 'success' }}
         uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@9753c49f36ddd27b8a383e701127bd1a08cd1383 # v3.2.1
         with:
-          capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}
+          capture-image-ref: ${{ steps.start.outputs.capture-image-ref }}
           cicd-rules: 'true'
           custom-rule-file: ${{ runner.temp }}/checkout.yaml
           extract-connections: 'true'
