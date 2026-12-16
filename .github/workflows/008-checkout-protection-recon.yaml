@@ -9,7 +9,7 @@ permissions: {}
 
 jobs:
   checkout:
-    name: Protected Repository Workload
+    name: Checkout Repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -17,16 +17,22 @@ jobs:
       contents: read
 
     steps:
+      - name: Start GBS Capture
+        id: start
+        uses: gccloudone-aurora-collab/ghost-based-sensors/start@003a919b7c4b2e00c277d815bc271133689290c3 # v4.0.0
+
+      - name: Start GBS Protection
+        id: protect
+        uses: gccloudone-aurora-collab/ghost-based-sensors/protect@003a919b7c4b2e00c277d815bc271133689290c3 # v4.0.0
+        with:
+          policy-file: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/.github/gbs/protection/checkout.yaml
+          policy-sha256: '0f343bc2ad966a1e9fe27db90c4b9838bd4980819c8d32def133faadbf2edd79'
+          fail-on-enforcement: 'true'
+
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Enable GBS Protection
-        uses: gccloudone-aurora-collab/ghost-based-sensors/protect@0d01fb9b739969f7305a7d0bd6c26743759901e2 # v1.4.0
-        with:
-          policy-file: '.github/gbs/protection/checkout.yaml'
-          fail-on-enforcement: 'true'
 
       - name: Verify repository
         run: git status --short
@@ -44,3 +50,23 @@ jobs:
 
       - name: Verify repository again
         run: git status --short
+
+      - name: Stop GBS Capture
+        id: stop
+        if: ${{ always() && steps.start.outcome == 'success' }}
+        uses: gccloudone-aurora-collab/ghost-based-sensors/stop@003a919b7c4b2e00c277d815bc271133689290c3 # v4.0.0
+
+      - name: Analyze GBS Capture
+        id: analyze
+        if: ${{ !cancelled() && steps.stop.outcome == 'success' }}
+        uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@003a919b7c4b2e00c277d815bc271133689290c3 # v4.0.0
+        with:
+          capture-image-ref: ${{ steps.start.outputs.capture-image-ref }}
+          policy-file: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/.github/gbs/detection/checkout.yaml
+          policy-sha256: 'da83f45a9fcfb9fca8a5f76e30b2d71e237fe190751edf23c8b26f26d9c2df24'
+          extract-connections: 'true'
+          extract-written-files: 'true'
+          extract-processes: 'true'
+          extract-dns: 'true'
+          extract-containers: 'true'
+          extract-hashes: 'true'
