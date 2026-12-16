@@ -15,18 +15,22 @@ jobs:
 
     permissions:
       contents: read
-      actions: read
-
-    outputs:
-      capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}
-      capture-status: ${{ steps.stop-sensor.outcome }}
 
     steps:
+      # Analyze requires a local file. Keep the download outside the capture.
+      - name: Download GBS detection rules
+        shell: bash
+        env:
+          RULE_URL: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/.github/gbs/detection/checkout.yaml
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 3 --max-time 30 \
+            --output "$RUNNER_TEMP/checkout.yaml" "$RULE_URL"
+          test -s "$RUNNER_TEMP/checkout.yaml"
+
       - name: Start GBS Capture
         id: sensor
-        uses: gccloudone-aurora-collab/ghost-based-sensors/start@0d01fb9b739969f7305a7d0bd6c26743759901e2 # v1.4.0
-        with:
-          mode: analyze
+        uses: gccloudone-aurora-collab/ghost-based-sensors/start@9753c49f36ddd27b8a383e701127bd1a08cd1383 # v3.2.1
 
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -55,40 +59,16 @@ jobs:
       - name: Stop GBS Capture
         id: stop-sensor
         if: ${{ always() && steps.sensor.outcome == 'success' }}
-        uses: gccloudone-aurora-collab/ghost-based-sensors/stop@0d01fb9b739969f7305a7d0bd6c26743759901e2 # v1.4.0
-        with:
-          mode: analyze
-
-  analyze:
-    name: Analyze GBS Capture
-    needs: checkout
-    if: ${{ !cancelled() && needs.checkout.outputs.capture-status == 'success' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-
-    permissions:
-      contents: read
-      actions: read
-
-    outputs:
-      detection-count: ${{ steps.analysis.outputs.detection-count }}
-
-    steps:
-      - name: Checkout GBS detection rules
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: |
-            .github/gbs/detection
-          sparse-checkout-cone-mode: false
+        uses: gccloudone-aurora-collab/ghost-based-sensors/stop@9753c49f36ddd27b8a383e701127bd1a08cd1383 # v3.2.1
 
       - name: Analyze GBS Capture
+        if: ${{ !cancelled() && steps.stop-sensor.outcome == 'success' }}
         id: analysis
-        uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@0d01fb9b739969f7305a7d0bd6c26743759901e2 # v1.4.0
+        uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@9753c49f36ddd27b8a383e701127bd1a08cd1383 # v3.2.1
         with:
-          capture-image-ref: ${{ needs.checkout.outputs.capture-image-ref }}
+          capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}
           cicd-rules: 'true'
-          custom-rule-file: '.github/gbs/detection/checkout.yaml'
+          custom-rule-file: ${{ runner.temp }}/checkout.yaml
           extract-connections: 'true'
           extract-written-files: 'true'
           extract-processes: 'true'

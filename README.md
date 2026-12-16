@@ -33,11 +33,13 @@ The demonstration workflows use reusable security configurations:
 - [Detection rules](.github/gbs/detection/checkout.yaml) — Define expected workload behaviour and identify deviations.
 - [Protection policies](.github/gbs/protection/checkout.yaml) — Prevent selected unauthorized operations during execution.
 
-These configurations provide starting points for developing workload-specific security policies.
+Examples 002–005 run Start, Stop and Analyze in the same job. GBS removes the local SCAP after analysis. Only the detection count is passed to the notification job in 005.
+
+Both rule URLs use the commit selected for the run (`github.sha`). Examples 003–005 download the rules before capture because Analyze requires a local file. Examples 006–009 pass the URL directly to Protect after checkout because the policy blocks workflow file writes.
 
 ## Getting Started
 
-Navigate to the [Actions](https://github.com/gccloudone-aurora-collab/ghost-based-sensors-demo/actions) tab and manually execute the demonstration workflows in numerical order. Review the execution logs, job summaries, and available forensic artifacts.
+Navigate to the [Actions](https://github.com/gccloudone-aurora-collab/ghost-based-sensors-demo/actions) tab and manually execute the demonstration workflows in numerical order. Review the execution logs and job summaries.
 
 Examples 007, 008, and 009 intentionally fail their protected workloads. These failures represent successful enforcement, not broken workflows.
 
@@ -50,5 +52,3 @@ For implementation details, configuration options, and integration guidance, vis
 ## AI Assistance
 
 This repository was developed with AI assistance, using an LLM to help design, implement, troubleshoot, and document the demonstration workflows.
-
-All examples have been reviewed and validated through real GitHub Actions workflow executions.
