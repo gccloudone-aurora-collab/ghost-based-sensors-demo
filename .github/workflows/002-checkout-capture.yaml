@@ -37,7 +37,6 @@ jobs:
         uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@003a919b7c4b2e00c277d815bc271133689290c3 # v4.0.0
         with:
           capture-image-ref: ${{ steps.start.outputs.capture-image-ref }}
-          cicd-rules: 'true'
           extract-connections: 'true'
           extract-written-files: 'true'
           extract-processes: 'true'

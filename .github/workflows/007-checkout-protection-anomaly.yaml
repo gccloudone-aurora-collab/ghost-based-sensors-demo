@@ -60,7 +60,6 @@ jobs:
         uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@003a919b7c4b2e00c277d815bc271133689290c3 # v4.0.0
         with:
           capture-image-ref: ${{ steps.start.outputs.capture-image-ref }}
-          cicd-rules: 'true'
           policy-file: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/.github/gbs/detection/checkout.yaml
           policy-sha256: 'da83f45a9fcfb9fca8a5f76e30b2d71e237fe190751edf23c8b26f26d9c2df24'
           extract-connections: 'true'
