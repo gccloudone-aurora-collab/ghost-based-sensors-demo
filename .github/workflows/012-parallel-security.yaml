@@ -15,7 +15,6 @@ jobs:
 
     permissions:
       contents: read
-      actions: read
 
     strategy:
       fail-fast: false
@@ -26,23 +25,29 @@ jobs:
           - write-anomaly
           - read-anomaly
 
+    # Each worker publishes a distinct count so completion order doesn't matter.
+    outputs:
+      normal: ${{ steps.counts.outputs.normal }}
+      write-anomaly: ${{ steps.counts.outputs.write-anomaly }}
+      read-anomaly: ${{ steps.counts.outputs.read-anomaly }}
+
     steps:
       - name: Start GBS Capture
-        id: sensor
-        uses: gccloudone-aurora-collab/ghost-based-sensors/start@0d01fb9b739969f7305a7d0bd6c26743759901e2 # v1.4.0
+        id: start
+        uses: gccloudone-aurora-collab/ghost-based-sensors/start@003a919b7c4b2e00c277d815bc271133689290c3 # v4.0.0
+
+      - name: Start GBS Protection
+        id: protect
+        uses: gccloudone-aurora-collab/ghost-based-sensors/protect@003a919b7c4b2e00c277d815bc271133689290c3 # v4.0.0
         with:
-          mode: analyze
+          policy-file: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/.github/gbs/protection/checkout.yaml
+          policy-sha256: '0f343bc2ad966a1e9fe27db90c4b9838bd4980819c8d32def133faadbf2edd79'
+          fail-on-enforcement: 'true'
 
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Enable GBS Protection
-        uses: gccloudone-aurora-collab/ghost-based-sensors/protect@0d01fb9b739969f7305a7d0bd6c26743759901e2 # v1.4.0
-        with:
-          policy-file: '.github/gbs/protection/checkout.yaml'
-          fail-on-enforcement: 'true'
 
       - name: Verify repository
         run: git status --short
@@ -82,47 +87,19 @@ jobs:
         run: git status --short
 
       - name: Stop GBS Capture
-        id: stop-sensor
-        if: ${{ always() && steps.sensor.outcome == 'success' }}
-        uses: gccloudone-aurora-collab/ghost-based-sensors/stop@0d01fb9b739969f7305a7d0bd6c26743759901e2 # v1.4.0
+        id: stop
+        if: ${{ always() && steps.start.outcome == 'success' }}
+        uses: gccloudone-aurora-collab/ghost-based-sensors/stop@003a919b7c4b2e00c277d815bc271133689290c3 # v4.0.0
+
+      - name: Analyze GBS Capture
+        id: analyze
+        if: ${{ !cancelled() && steps.stop.outcome == 'success' }}
+        uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@003a919b7c4b2e00c277d815bc271133689290c3 # v4.0.0
         with:
-          mode: analyze
-          artifact-prefix: 'checkout-${{ matrix.workload }}-'
-
-  analyze:
-    name: Analyze GBS Captures
-    needs: checkout
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-
-    permissions:
-      contents: read
-      actions: read
-
-    outputs:
-      capture-count: ${{ steps.analysis.outputs.capture-count }}
-      detection-count: ${{ steps.analysis.outputs.detection-count }}
-
-    steps:
-      - name: Checkout GBS detection rules
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: |
-            .github/gbs/detection
-          sparse-checkout-cone-mode: false
-
-      - name: Analyze GBS Captures
-        id: analysis
-        uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@0d01fb9b739969f7305a7d0bd6c26743759901e2 # v1.4.0
-        with:
-          artifact-prefixes: |
-            checkout-normal-
-            checkout-write-anomaly-
-            checkout-read-anomaly-
+          capture-image-ref: ${{ steps.start.outputs.capture-image-ref }}
           cicd-rules: 'true'
-          custom-rule-file: '.github/gbs/detection/checkout.yaml'
+          policy-file: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/.github/gbs/detection/checkout.yaml
+          policy-sha256: 'da83f45a9fcfb9fca8a5f76e30b2d71e237fe190751edf23c8b26f26d9c2df24'
           extract-connections: 'true'
           extract-written-files: 'true'
           extract-processes: 'true'
@@ -130,20 +107,25 @@ jobs:
           extract-containers: 'true'
           extract-hashes: 'true'
 
+      - name: Publish workload detection count
+        id: counts
+        if: ${{ !cancelled() && steps.analyze.outcome == 'success' }}
+        shell: bash
+        env:
+          WORKLOAD: ${{ matrix.workload }}
+          COUNT: ${{ steps.analyze.outputs.detection-count }}
+        run: |
+          [[ "$COUNT" =~ ^[0-9]+$ ]] || exit 1
+          echo "$WORKLOAD=$COUNT" >> "$GITHUB_OUTPUT"
+
   notify:
     name: Notify DevOps Team
-    needs:
-      - checkout
-      - analyze
+    needs: checkout
     if: >-
-      ${{
-        !cancelled() &&
-        (
-          needs.checkout.result == 'failure' ||
-          needs.analyze.result == 'failure' ||
-          fromJSON(needs.analyze.outputs.detection-count || '0') > 0
-        )
-      }}
+      ${{ !cancelled() && (needs.checkout.result == 'failure' ||
+          needs.checkout.outputs.normal != '0' ||
+          needs.checkout.outputs.write-anomaly != '0' ||
+          needs.checkout.outputs.read-anomaly != '0') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
@@ -156,12 +138,21 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           WORKFLOW: ${{ github.workflow }}
           WORKLOAD_RESULT: ${{ needs.checkout.result }}
-          ANALYSIS_RESULT: ${{ needs.analyze.result }}
-          CAPTURE_COUNT: ${{ needs.analyze.outputs.capture-count || 'Unavailable' }}
-          DETECTION_COUNT: ${{ needs.analyze.outputs.detection-count || 'Unavailable' }}
+          NORMAL: ${{ needs.checkout.outputs.normal }}
+          WRITE: ${{ needs.checkout.outputs.write-anomaly }}
+          READ: ${{ needs.checkout.outputs.read-anomaly }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
+
+          CAPTURE_COUNT=0
+          DETECTION_COUNT=0
+          for count in "$NORMAL" "$WRITE" "$READ"; do
+            if [[ "$count" =~ ^[0-9]+$ ]]; then
+              CAPTURE_COUNT=$((CAPTURE_COUNT + 1))
+              DETECTION_COUNT=$((DETECTION_COUNT + 10#$count))
+            fi
+          done
 
           MESSAGE=$(cat <<EOF
           Ghost-Based Sensors - Security Alert
@@ -172,9 +163,8 @@ jobs:
           Repository: $REPOSITORY
           Workflow: $WORKFLOW
           Workload result: $WORKLOAD_RESULT
-          Analysis result: $ANALYSIS_RESULT
-          Captures analyzed: $CAPTURE_COUNT
-          Detection events: $DETECTION_COUNT
+          Captures analyzed: $CAPTURE_COUNT of 3
+          Detection events in analyzed captures: $DETECTION_COUNT
           Protection policy: checkout-protection
           Security report: $RUN_URL
           EOF
