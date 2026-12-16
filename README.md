@@ -35,7 +35,7 @@ The demonstration workflows use reusable security configurations:
 
 Examples 002–005 run Start, Stop and Analyze in the same job. GBS removes the local SCAP after analysis. Only the detection count is passed to the notification job in 005.
 
-Both rule URLs use the commit selected for the run (`github.sha`). Examples 003–005 download the rules before capture because Analyze requires a local file. Examples 006–009 pass the URL directly to Protect after checkout because the policy blocks workflow file writes.
+Both rule URLs use the commit selected for the run (`github.sha`). Examples 003–005 download the rules before capture because Analyze requires a local file. Examples 006–009 pass the URL directly to Protect before checkout. The policy allows `/usr/bin/git` to write workflow files for the rest of the job. Shell writes like the one in 007 remain blocked.
 
 ## Getting Started
 

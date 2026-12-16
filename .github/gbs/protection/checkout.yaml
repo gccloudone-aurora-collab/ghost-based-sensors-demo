@@ -20,8 +20,12 @@ spec:
           resolve: f_flags
 
       selectors:
-        # Prevent modification of GitHub Actions workflows.
+        # Allow Git to populate workflows during checkout. Block other writers.
         - label: workflow-write
+          matchBinaries:
+            - operator: NotIn
+              values:
+                - /usr/bin/git
           matchArgs:
             - index: 0
               operator: Prefix
@@ -48,6 +52,9 @@ spec:
               values:
                 - /usr/bin/git
                 - /usr/lib/git-core/git
+                # Git's HTTPS transport reads repository configuration during fetch.
+                - /usr/lib/git-core/git-remote-http
+                - /usr/lib/git-core/git-remote-https
           matchArgs:
             - index: 0
               operator: Equal

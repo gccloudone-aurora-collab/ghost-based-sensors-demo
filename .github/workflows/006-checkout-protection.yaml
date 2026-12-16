@@ -17,16 +17,16 @@ jobs:
       contents: read
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
       - name: Enable GBS Protection
         uses: gccloudone-aurora-collab/ghost-based-sensors/protect@9753c49f36ddd27b8a383e701127bd1a08cd1383 # v3.2.1
         with:
           policy-file: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/.github/gbs/protection/checkout.yaml
           fail-on-enforcement: 'true'
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Verify repository
         run: git status --short
